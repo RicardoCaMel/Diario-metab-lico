@@ -111,6 +111,9 @@ input[type=range]{width:100%;accent-color:var(--primary);}
 .score-hint p:first-child{font-size:13px;font-weight:600;}
 .score-hint p:last-child{font-size:11px;color:var(--muted);margin-top:2px;}
 .hint-muted{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.4;}
+.daychip{flex:1;padding:8px 0;text-align:center;border:2px solid var(--border);border-radius:8px;background:#fafaf9;font-size:11px;font-weight:600;color:var(--muted);cursor:pointer;font-family:inherit;}
+.daychip.active{background:var(--primary-bg);border-color:var(--primary);color:var(--primary);}
+.chart-hint{display:flex;justify-content:space-between;margin-top:2px;}
 </style>
 </head>
 <body>
@@ -135,6 +138,7 @@ input[type=range]{width:100%;accent-color:var(--primary);}
   <div class="tabs">
     <button class="tab active" onclick="switchTab('today')">📝 Hoy</button>
     <button class="tab" onclick="switchTab('week')">📅 Semana</button>
+    <button class="tab" onclick="switchTab('trends')">📈 Progreso</button>
     <button class="tab" onclick="switchTab('profile')">👤 Perfil</button>
     <button class="tab" onclick="switchTab('export')">📤 Exportar</button>
   </div>
@@ -450,6 +454,26 @@ input[type=range]{width:100%;accent-color:var(--primary);}
     <div id="weekList"></div>
   </div>
 
+  <!-- ═══ TAB PROGRESO ═══ -->
+  <div id="tab-trends" class="tab-content">
+    <div class="card accent-card" style="padding:12px 16px;">
+      <p style="color:#fff;font-size:14px;opacity:.9;">📈 Tus tendencias en el tiempo</p>
+    </div>
+    <div class="card">
+      <p class="section-title">⚖️ Peso</p>
+      <div id="chartWeight"></div>
+    </div>
+    <div class="card">
+      <p class="section-title">🌿 Score GLP-1</p>
+      <div id="chartScore"></div>
+    </div>
+    <div class="card">
+      <p class="section-title">🔥 Calorías diarias</p>
+      <div id="chartCalories"></div>
+    </div>
+    <div style="height:24px;"></div>
+  </div>
+
   <!-- ═══ TAB PERFIL ═══ -->
   <div id="tab-profile" class="tab-content">
 
@@ -477,6 +501,26 @@ input[type=range]{width:100%;accent-color:var(--primary);}
     </div>
 
     <div class="card">
+      <p class="section-title">🎯 Fase Metabólica</p>
+      <div class="act-level-btns" style="margin-bottom:12px;">
+        <button class="act-level-btn active" id="phase-perdida" onclick="setPhase('perdida')">🔥<br>Pérdida de grasa</button>
+        <button class="act-level-btn" id="phase-ganancia" onclick="setPhase('ganancia')">💪<br>Ganancia muscular</button>
+      </div>
+      <div class="grid2">
+        <div class="field-group">
+          <label>Peso objetivo de transición (kg)</label>
+          <input type="number" id="phaseGoalWeight" min="30" max="150" step="0.1" placeholder="Ej: 58.0" oninput="savePhaseGoal()"/>
+        </div>
+        <div class="field-group">
+          <label>Grasa corporal objetivo % (opcional)</label>
+          <input type="number" id="phaseGoalBodyfat" min="3" max="60" step="0.1" placeholder="Ej: 18.0" oninput="savePhaseGoal()"/>
+        </div>
+      </div>
+      <div id="phaseProgress"></div>
+      <p class="hint-muted" id="phaseHint" style="margin-top:6px;">Define una meta para ver tu progreso hacia la fase de ganancia muscular.</p>
+    </div>
+
+    <div class="card">
       <p class="section-title">🎯 Metas calóricas por nivel de actividad</p>
       <div id="targetRows"><p class="hint-muted">Registra tu peso abajo para ver tus metas.</p></div>
     </div>
@@ -493,6 +537,10 @@ input[type=range]{width:100%;accent-color:var(--primary);}
           <input type="number" id="weightVal" min="40" max="150" step="0.1" placeholder="60.3"/>
         </div>
       </div>
+      <div class="field-group">
+        <label>Grasa corporal % (opcional, si tienes báscula de bioimpedancia)</label>
+        <input type="number" id="weightBodyfat" min="3" max="60" step="0.1" placeholder="Ej: 22.5"/>
+      </div>
       <button class="small-btn" onclick="saveWeight()">💾 Guardar peso</button>
       <p id="weightSaveStatus" class="status-bar" style="display:none;"></p>
     </div>
@@ -500,6 +548,32 @@ input[type=range]{width:100%;accent-color:var(--primary);}
     <div class="card">
       <p class="section-title">📈 Historial de peso</p>
       <div id="weightHistory"><p class="hint-muted">Sin registros aún. Guarda tu primer peso arriba.</p></div>
+    </div>
+
+    <div class="card">
+      <p class="section-title">🔔 Recordatorios</p>
+      <div class="checkbox-row" style="margin-bottom:12px;">
+        <input type="checkbox" id="remMaster" onchange="toggleMasterReminder()"/>
+        <span>Activar recordatorios (pide permiso de notificaciones)</span>
+      </div>
+      <div class="field-group">
+        <label>⏱️ Hora recordatorio de ayuno</label>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <input type="checkbox" id="remFastingEnabled" onchange="updateReminderField()" style="width:20px;height:20px;accent-color:var(--primary);flex-shrink:0;"/>
+          <input type="time" id="remFastingTime" value="13:00" oninput="updateReminderField()" style="flex:1;"/>
+        </div>
+      </div>
+      <div class="field-group" style="margin-bottom:6px;">
+        <label>💪 Hora recordatorio de ejercicio</label>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+          <input type="checkbox" id="remExerciseEnabled" onchange="updateReminderField()" style="width:20px;height:20px;accent-color:var(--primary);flex-shrink:0;"/>
+          <input type="time" id="remExerciseTime" value="13:35" oninput="updateReminderField()" style="flex:1;"/>
+        </div>
+        <label>Días de entrenamiento</label>
+        <div id="remExerciseDays" style="display:flex;gap:5px;"></div>
+      </div>
+      <p class="hint-muted" id="reminderStatus"></p>
+      <p class="hint-muted">Funciona mientras la app esté abierta o recién en segundo plano (según tu navegador). En iPhone, agrégala a tu pantalla de inicio para mejor soporte — no reemplaza una alarma.</p>
     </div>
 
     <div style="height:24px;"></div>
@@ -539,50 +613,149 @@ function scoreColor(s){return s>=75?'#2d6a4f':s>=50?'#d97706':'#dc2626';}
 function scoreLabel(s){return s>=75?'Óptimo ✓':s>=50?'Mejorable ⚠️':'Crítico ✗';}
 
 // ── PERFIL Y PESO ─────────────────────────────────────────────────────────────
-function calcTargets(weight,actLevel){
+function calcTargets(weight,actLevel,phase){
+  phase=phase||getPhase();
   const bmr=Math.round(10*weight+6.25*HEIGHT-5*AGE+5);
   const mult={sedentario:1.40,ligero:1.55,moderado:1.65,alto:1.75};
   const tdee=Math.round(bmr*(mult[actLevel]||1.55));
-  const defMap={sedentario:300,ligero:300,moderado:250,alto:200};
-  const deficit=defMap[actLevel]||300;
-  const floor=Math.round(bmr*1.15);
-  const targetKcal=Math.max(tdee-deficit,floor);
-  const targetProt=Math.round(weight*1.8);
-  return{bmr,tdee,targetKcal,targetProt,realDeficit:tdee-targetKcal};
+  let targetKcal,targetProt;
+  if(phase==='ganancia'){
+    const surplusMap={sedentario:150,ligero:200,moderado:250,alto:300};
+    targetKcal=tdee+(surplusMap[actLevel]||200);
+    targetProt=Math.round(weight*2.0);
+  }else{
+    const defMap={sedentario:300,ligero:300,moderado:250,alto:200};
+    const deficit=defMap[actLevel]||300;
+    const floor=Math.round(bmr*1.15);
+    targetKcal=Math.max(tdee-deficit,floor);
+    targetProt=Math.round(weight*1.8);
+  }
+  return{bmr,tdee,targetKcal,targetProt,realDeficit:tdee-targetKcal,phase};
+}
+
+function getPhase(){return localStorage.getItem('glp1:phase')||'perdida';}
+function setPhase(p){
+  localStorage.setItem('glp1:phase',p);
+  updatePhaseButtons();
+  renderProfile();
+  updateCalSummary();
+}
+function updatePhaseButtons(){
+  const p=getPhase();
+  const bp=document.getElementById('phase-perdida');
+  const bg=document.getElementById('phase-ganancia');
+  if(bp)bp.classList.toggle('active',p==='perdida');
+  if(bg)bg.classList.toggle('active',p==='ganancia');
+}
+function getPhaseGoalWeight(){const v=localStorage.getItem('glp1:phaseGoalWeight');return v?parseFloat(v):null;}
+function getPhaseGoalBodyfat(){const v=localStorage.getItem('glp1:phaseGoalBodyfat');return v?parseFloat(v):null;}
+function savePhaseGoal(){
+  const w=document.getElementById('phaseGoalWeight').value;
+  const b=document.getElementById('phaseGoalBodyfat').value;
+  if(w)localStorage.setItem('glp1:phaseGoalWeight',w);else localStorage.removeItem('glp1:phaseGoalWeight');
+  if(b)localStorage.setItem('glp1:phaseGoalBodyfat',b);else localStorage.removeItem('glp1:phaseGoalBodyfat');
+  renderPhaseProgress();
+}
+function renderPhaseProgress(){
+  const goalW=getPhaseGoalWeight();
+  const goalBF=getPhaseGoalBodyfat();
+  const latest=getLatestWeight();
+  const box=document.getElementById('phaseProgress');
+  const hint=document.getElementById('phaseHint');
+  if(!box||!hint)return;
+  if(!latest||(!goalW&&!goalBF)){
+    box.innerHTML='';
+    hint.textContent='Define una meta de peso y/o grasa corporal para ver tu progreso hacia la fase de ganancia muscular.';
+    return;
+  }
+  const all=getAllWeightEntries();
+  let pct=0,msg='';
+  if(goalBF&&latest.bodyfat!=null){
+    const firstBF=all.find(e=>e.bodyfat!=null);
+    const startBF=firstBF?firstBF.bodyfat:latest.bodyfat;
+    pct=startBF===goalBF?100:((startBF-latest.bodyfat)/(startBF-goalBF))*100;
+    pct=Math.min(100,Math.max(0,pct));
+    msg=latest.bodyfat<=goalBF?'✅ Meta de grasa corporal alcanzada.':`Te faltan ${(latest.bodyfat-goalBF).toFixed(1)} pts de grasa corporal (${pct.toFixed(0)}% del camino).`;
+  }else if(goalW){
+    const startW=all.length?all[0].weight:latest.weight;
+    pct=startW===goalW?100:((startW-latest.weight)/(startW-goalW))*100;
+    pct=Math.min(100,Math.max(0,pct));
+    msg=latest.weight<=goalW?'✅ Meta de peso alcanzada.':`Te faltan ${(latest.weight-goalW).toFixed(1)}kg para tu meta (${pct.toFixed(0)}% del camino).`;
+  }else{
+    box.innerHTML='';
+    hint.textContent='Agrega también tu % de grasa corporal al registrar el peso para una meta más precisa.';
+    return;
+  }
+  box.innerHTML=`<div class="progress-bg"><div class="progress-fill" style="width:${pct.toFixed(0)}%;background:${pct>=100?'var(--primary)':'var(--primary-l)'};"></div></div>`;
+  hint.innerHTML=msg+(pct>=100?' Activa la fase de <strong>Ganancia muscular</strong> arriba cuando te sientas listo.':'');
+}
+
+function parseWeightRecord(raw){
+  if(raw==null)return null;
+  try{
+    const p=JSON.parse(raw);
+    if(p&&typeof p==='object'&&'weight'in p){
+      const w=parseFloat(p.weight);
+      if(isNaN(w))return null;
+      const bf=(p.bodyfat!=null&&p.bodyfat!=='')?parseFloat(p.bodyfat):null;
+      return{weight:w,bodyfat:(bf!=null&&!isNaN(bf))?bf:null};
+    }
+  }catch(e){}
+  const n=parseFloat(raw);
+  return isNaN(n)?null:{weight:n,bodyfat:null};
 }
 
 function getLatestWeight(){
   for(let i=0;i<90;i++){
     const d=new Date();d.setDate(d.getDate()-i);
-    const w=localStorage.getItem(`glp1:weight:${toDateKey(d)}`);
-    if(w)return{weight:parseFloat(w),date:toDateKey(d)};
+    const rec=parseWeightRecord(localStorage.getItem(`glp1:weight:${toDateKey(d)}`));
+    if(rec)return{weight:rec.weight,bodyfat:rec.bodyfat,date:toDateKey(d)};
   }
   return null;
 }
 
-function getWeightHistory(){
+function getWeightHistory(limit){
+  limit=limit||12;
   const entries=[];
   for(let i=0;i<365;i++){
     const d=new Date();d.setDate(d.getDate()-i);
     const key=toDateKey(d);
-    const w=localStorage.getItem(`glp1:weight:${key}`);
-    if(w)entries.push({date:key,weight:parseFloat(w)});
-    if(entries.length>=12)break;
+    const rec=parseWeightRecord(localStorage.getItem(`glp1:weight:${key}`));
+    if(rec)entries.push({date:key,weight:rec.weight,bodyfat:rec.bodyfat});
+    if(entries.length>=limit)break;
   }
   return entries;
+}
+
+function getAllWeightEntries(){
+  const entries=[];
+  for(let i=0;i<365;i++){
+    const d=new Date();d.setDate(d.getDate()-i);
+    const key=toDateKey(d);
+    const rec=parseWeightRecord(localStorage.getItem(`glp1:weight:${key}`));
+    if(rec)entries.push({date:key,weight:rec.weight,bodyfat:rec.bodyfat});
+  }
+  return entries.reverse();
 }
 
 function saveWeight(){
   const dateVal=document.getElementById('weightDate').value;
   const weightRaw=document.getElementById('weightVal').value;
+  const bfRaw=document.getElementById('weightBodyfat').value;
   if(!dateVal||!weightRaw){alert('Ingresa fecha y peso');return;}
   const w=parseFloat(weightRaw);
   if(isNaN(w)||w<30||w>200){alert('Peso inválido');return;}
-  localStorage.setItem(`glp1:weight:${dateVal}`,String(w));
+  const record={weight:w};
+  if(bfRaw){
+    const bf=parseFloat(bfRaw);
+    if(!isNaN(bf)&&bf>=3&&bf<=60)record.bodyfat=bf;
+  }
+  localStorage.setItem(`glp1:weight:${dateVal}`,JSON.stringify(record));
   const status=document.getElementById('weightSaveStatus');
-  status.textContent=`✓ ${w}kg guardado para ${formatLabel(dateVal)}`;
+  status.textContent=`✓ ${w}kg${record.bodyfat?` · ${record.bodyfat}% grasa`:''} guardado para ${formatLabel(dateVal)}`;
   status.style.display='block';
   setTimeout(()=>status.style.display='none',3000);
+  document.getElementById('weightBodyfat').value='';
   renderProfile();
   updateCalSummary();
 }
@@ -611,7 +784,7 @@ function renderProfile(){
         <div><strong>${l.lbl}</strong><br><span style="font-size:11px;color:var(--muted);">${l.sub}</span></div>
         <div style="text-align:right;">
           <div style="font-weight:700;color:var(--primary);">${lt.targetKcal} kcal</div>
-          <div style="font-size:11px;color:var(--muted);">Prot: ${lt.targetProt}g · Déficit: ${lt.realDeficit}</div>
+          <div style="font-size:11px;color:var(--muted);">Prot: ${lt.targetProt}g · ${lt.phase==='ganancia'?'Superávit':'Déficit'}: ${Math.abs(lt.realDeficit)}</div>
         </div>
       </div>`;
     }).join('');
@@ -625,25 +798,116 @@ function renderProfile(){
   
   const history=getWeightHistory();
   const histEl=document.getElementById('weightHistory');
-  if(!history.length){histEl.innerHTML='<p class="hint-muted">Sin registros aún.</p>';return;}
-  let html='';
-  history.forEach((entry,i)=>{
-    const next=history[i+1];
-    let diffHtml='';
-    if(next){
-      const diff=(entry.weight-next.weight);
-      const cls=diff>0?'down':diff<0?'up':'same';
-      const arrow=diff>0?'↓':diff<0?'↑':'→';
-      diffHtml=`<span class="w-diff ${cls}">${arrow}${Math.abs(diff).toFixed(1)}kg</span>`;
-    }
-    html+=`<div class="weight-row-item">
-      <span class="w-date">${formatLabel(entry.date)}</span>
-      <span class="w-val">${entry.weight.toFixed(1)} kg</span>
-      ${diffHtml}
-    </div>`;
-  });
-  histEl.innerHTML=html;
+  if(!history.length){
+    histEl.innerHTML='<p class="hint-muted">Sin registros aún.</p>';
+  }else{
+    let html='';
+    history.forEach((entry,i)=>{
+      const next=history[i+1];
+      let diffHtml='';
+      if(next){
+        const diff=(entry.weight-next.weight);
+        const cls=diff>0?'down':diff<0?'up':'same';
+        const arrow=diff>0?'↓':diff<0?'↑':'→';
+        diffHtml=`<span class="w-diff ${cls}">${arrow}${Math.abs(diff).toFixed(1)}kg</span>`;
+      }
+      html+=`<div class="weight-row-item">
+        <span class="w-date">${formatLabel(entry.date)}</span>
+        <span class="w-val">${entry.weight.toFixed(1)} kg${entry.bodyfat!=null?` <span style="color:var(--muted);font-weight:500;">· ${entry.bodyfat}%</span>`:''}</span>
+        ${diffHtml}
+      </div>`;
+    });
+    histEl.innerHTML=html;
+  }
   if(!document.getElementById('weightDate').value)document.getElementById('weightDate').value=toDateKey();
+  updatePhaseButtons();
+  renderPhaseProgress();
+}
+
+// ── GRÁFICAS DE TENDENCIA ─────────────────────────────────────────────────────
+function svgLineChart(points,opts){
+  opts=opts||{};
+  const color=opts.color||'#2d6a4f',unit=opts.unit||'',decimals=opts.decimals!=null?opts.decimals:0;
+  if(!points||points.length<2)return'<p class="hint-muted">Aún no hay suficientes registros para graficar esta tendencia.</p>';
+  const w=320,h=110,padX=8,padY=10;
+  const values=points.map(p=>p.value);
+  let min=Math.min(...values),max=Math.max(...values);
+  if(opts.refValue!=null){min=Math.min(min,opts.refValue);max=Math.max(max,opts.refValue);}
+  if(min===max){min-=1;max+=1;}
+  const stepX=(w-2*padX)/(points.length-1);
+  const scaleY=v=>h-padY-((v-min)/(max-min))*(h-2*padY);
+  const coords=points.map((p,i)=>[padX+i*stepX,scaleY(p.value)]);
+  const path=coords.map((c,i)=>(i===0?'M':'L')+c[0].toFixed(1)+','+c[1].toFixed(1)).join(' ');
+  const areaPath=path+` L${coords[coords.length-1][0].toFixed(1)},${(h-padY).toFixed(1)} L${coords[0][0].toFixed(1)},${(h-padY).toFixed(1)} Z`;
+  let refLine='';
+  if(opts.refValue!=null){
+    const y=scaleY(opts.refValue);
+    refLine=`<line x1="${padX}" y1="${y.toFixed(1)}" x2="${w-padX}" y2="${y.toFixed(1)}" stroke="#9ca3af" stroke-width="1" stroke-dasharray="4 3"/><text x="${w-padX}" y="${(y-4).toFixed(1)}" font-size="9" fill="#6b7280" text-anchor="end">${opts.refLabel||''}</text>`;
+  }
+  const dots=coords.map(c=>`<circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="2.5" fill="${color}"/>`).join('');
+  const svg=`<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;">${refLine}<path d="${areaPath}" fill="${color}" opacity="0.1"/><path d="${path}" fill="none" stroke="${color}" stroke-width="2"/>${dots}</svg>`;
+  const first=points[0],last=points[points.length-1];
+  const info=`<div class="chart-hint"><span style="font-size:11px;color:var(--muted);">${first.label}: <strong style="color:${color};">${first.value.toFixed(decimals)}${unit}</strong></span><span style="font-size:11px;color:var(--muted);">${last.label}: <strong style="color:${color};">${last.value.toFixed(decimals)}${unit}</strong></span></div>`;
+  return svg+info;
+}
+
+function shortLabel(key){const d=parseDateKey(key);const M=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];return`${d.getDate()} ${M[d.getMonth()]}`;}
+
+function getWeightSeries(limit){
+  const entries=getAllWeightEntries();
+  const slice=entries.slice(Math.max(0,entries.length-(limit||24)));
+  return slice.map(e=>({label:shortLabel(e.date),value:e.weight}));
+}
+
+function getScoreSeries(days){
+  days=days||14;
+  const results=[];
+  const today=new Date();
+  for(let i=0;i<60&&results.length<days;i++){
+    const d=new Date(today);d.setDate(today.getDate()-i);
+    const key=toDateKey(d);
+    const e=loadEntry(key);
+    if(e){
+      const has=e.sleep.bedtime||e.meals.breakfast.foods||e.meals.lunch.foods||e.meals.dinner.foods||e.activity.type;
+      if(has)results.push({date:key,value:calcScore(e)});
+    }
+  }
+  return results.reverse().map(r=>({label:shortLabel(r.date),value:r.value}));
+}
+
+function getCalorieSeries(days){
+  days=days||14;
+  const results=[];
+  const today=new Date();
+  for(let i=0;i<60&&results.length<days;i++){
+    const d=new Date(today);d.setDate(today.getDate()-i);
+    const key=toDateKey(d);
+    const e=loadEntry(key);
+    if(e){
+      const dk=['breakfast','lunch','dinner'].reduce((s,m)=>s+(parseInt(e.meals[m].kcal)||0),0)+(parseInt(e.meals.snacksKcal)||0);
+      if(dk>0)results.push({date:key,value:dk});
+    }
+  }
+  return results.reverse().map(r=>({label:shortLabel(r.date),value:r.value}));
+}
+
+function renderTrends(){
+  const wSeries=getWeightSeries(24);
+  document.getElementById('chartWeight').innerHTML=wSeries.length>=2
+    ?svgLineChart(wSeries,{color:'#2d6a4f',unit:'kg',decimals:1})
+    :'<p class="hint-muted">Necesitas al menos 2 registros de peso (pestaña Perfil) para ver tu tendencia.</p>';
+
+  const sSeries=getScoreSeries(14);
+  document.getElementById('chartScore').innerHTML=sSeries.length>=2
+    ?svgLineChart(sSeries,{color:'#2d6a4f',unit:'',decimals:0})
+    :'<p class="hint-muted">Registra al menos 2 días para ver tu tendencia de score GLP-1.</p>';
+
+  const latest=getLatestWeight();
+  const target=latest?calcTargets(latest.weight,'ligero').targetKcal:null;
+  const cSeries=getCalorieSeries(14);
+  document.getElementById('chartCalories').innerHTML=cSeries.length>=2
+    ?svgLineChart(cSeries,{color:'#d97706',unit:'',decimals:0,refValue:target,refLabel:target?'Meta ~'+target:''})
+    :'<p class="hint-muted">Registra calorías en al menos 2 días para ver la tendencia.</p>';
 }
 
 // ── BALANCE CALÓRICO ──────────────────────────────────────────────────────────
@@ -696,7 +960,8 @@ function updateCalSummary(){
   } else if(remaining>-150){
     badge.className='deficit-badge ok';
     const protOk=protPct>=90?'· Proteína ✓':'· Sube proteína';
-    badge.textContent=`✓ En rango — déficit real ${t.realDeficit} kcal ${protOk}`;
+    const balLabel=t.phase==='ganancia'?'superávit':'déficit';
+    badge.textContent=`✓ En rango — ${balLabel} real ${Math.abs(t.realDeficit)} kcal ${protOk}`;
   } else {
     badge.className='deficit-badge over';
     badge.textContent=`⚠️ ${Math.abs(remaining)} kcal sobre la meta del día`;
@@ -998,13 +1263,134 @@ function copyExport(){
 
 // ── TABS ──────────────────────────────────────────────────────────────────────
 function switchTab(name){
-  const names=['today','week','profile','export'];
+  const names=['today','week','trends','profile','export'];
   document.querySelectorAll('.tab').forEach((t,i)=>t.classList.toggle('active',names[i]===name));
   document.querySelectorAll('.tab-content').forEach(tc=>tc.classList.remove('active'));
   document.getElementById(`tab-${name}`).classList.add('active');
   if(name==='week')renderWeek();
+  if(name==='trends')renderTrends();
   if(name==='export')renderExport();
   if(name==='profile')renderProfile();
+}
+
+// ── RECORDATORIOS ─────────────────────────────────────────────────────────────
+function defaultReminders(){
+  return{master:false,fasting:{enabled:true,time:'13:00'},exercise:{enabled:true,time:'13:35',days:[1,3,5]}};
+}
+function loadReminders(){
+  try{
+    const r=JSON.parse(localStorage.getItem('glp1:reminders'));
+    if(r&&r.fasting&&r.exercise)return r;
+  }catch(e){}
+  return defaultReminders();
+}
+function saveReminders(r){localStorage.setItem('glp1:reminders',JSON.stringify(r));}
+
+function initReminderUI(){
+  const r=loadReminders();
+  document.getElementById('remMaster').checked=r.master;
+  document.getElementById('remFastingEnabled').checked=r.fasting.enabled;
+  document.getElementById('remFastingTime').value=r.fasting.time;
+  document.getElementById('remExerciseEnabled').checked=r.exercise.enabled;
+  document.getElementById('remExerciseTime').value=r.exercise.time;
+  renderReminderDays(r.exercise.days);
+  updateReminderStatus();
+}
+
+function renderReminderDays(selected){
+  const days=['D','L','M','X','J','V','S'];
+  const box=document.getElementById('remExerciseDays');
+  box.innerHTML=days.map((d,i)=>`<button type="button" class="daychip ${selected.includes(i)?'active':''}" onclick="toggleReminderDay(${i})">${d}</button>`).join('');
+}
+
+function toggleReminderDay(i){
+  const r=loadReminders();
+  const idx=r.exercise.days.indexOf(i);
+  if(idx>=0)r.exercise.days.splice(idx,1);else r.exercise.days.push(i);
+  saveReminders(r);
+  renderReminderDays(r.exercise.days);
+}
+
+function updateReminderField(){
+  const r=loadReminders();
+  r.fasting.enabled=document.getElementById('remFastingEnabled').checked;
+  r.fasting.time=document.getElementById('remFastingTime').value||r.fasting.time;
+  r.exercise.enabled=document.getElementById('remExerciseEnabled').checked;
+  r.exercise.time=document.getElementById('remExerciseTime').value||r.exercise.time;
+  saveReminders(r);
+  updateReminderStatus();
+}
+
+async function toggleMasterReminder(){
+  const box=document.getElementById('remMaster');
+  if(box.checked){
+    if(!('Notification'in window)){
+      alert('Tu navegador no soporta notificaciones.');
+      box.checked=false;return;
+    }
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted'){
+      alert('Debes permitir notificaciones para activar los recordatorios.');
+      box.checked=false;return;
+    }
+    startReminderEngine();
+  }else{
+    stopReminderEngine();
+  }
+  const r=loadReminders();
+  r.master=box.checked;
+  saveReminders(r);
+  updateReminderStatus();
+}
+
+function updateReminderStatus(){
+  const el=document.getElementById('reminderStatus');
+  if(!el)return;
+  if(!('Notification'in window)){el.textContent='⚠️ Tu navegador no soporta notificaciones.';return;}
+  const r=loadReminders();
+  if(r.master&&Notification.permission==='granted'){
+    el.textContent='🔔 Recordatorios activos mientras la app esté abierta o reciente en segundo plano.';
+  }else{
+    el.textContent='🔕 Recordatorios desactivados.';
+  }
+}
+
+let reminderTimer=null,lastFiredStamp=null;
+function startReminderEngine(){
+  if(reminderTimer)return;
+  reminderTimer=setInterval(checkReminders,30000);
+  checkReminders();
+}
+function stopReminderEngine(){
+  if(reminderTimer){clearInterval(reminderTimer);reminderTimer=null;}
+}
+function checkReminders(){
+  if(!('Notification'in window)||Notification.permission!=='granted')return;
+  const r=loadReminders();
+  if(!r.master)return;
+  const now=new Date();
+  const hhmm=pad(now.getHours())+':'+pad(now.getMinutes());
+  const stamp=toDateKey(now)+'T'+hhmm;
+  if(stamp===lastFiredStamp)return;
+  let fired=false;
+  if(r.fasting.enabled&&r.fasting.time===hhmm){
+    fireNotification('⏱️ Ventana de ayuno','Revisa tu ventana de ayuno y planea tu próxima comida (fibra → proteína → carbs).');
+    fired=true;
+  }
+  if(r.exercise.enabled&&r.exercise.time===hhmm&&r.exercise.days.includes(now.getDay())){
+    fireNotification('💪 Hora de entrenar','Es tu hora habitual de HIIT/circuito. ¡A moverse!');
+    fired=true;
+  }
+  if(fired)lastFiredStamp=stamp;
+}
+function fireNotification(title,body){
+  try{
+    if(navigator.serviceWorker&&navigator.serviceWorker.controller){
+      navigator.serviceWorker.ready.then(reg=>reg.showNotification(title,{body,icon:'./icon.svg',badge:'./icon.svg'}));
+    }else{
+      new Notification(title,{body,icon:'./icon.svg'});
+    }
+  }catch(e){}
 }
 
 // ── PWA ───────────────────────────────────────────────────────────────────────
@@ -1022,6 +1408,14 @@ if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.se
   const e=loadEntry(today);
   if(e){loadIntoForm(e);document.getElementById('savedStatus').style.display='block';}
   else updateCalSummary();
+  const gw=localStorage.getItem('glp1:phaseGoalWeight');
+  const gb=localStorage.getItem('glp1:phaseGoalBodyfat');
+  if(gw)document.getElementById('phaseGoalWeight').value=gw;
+  if(gb)document.getElementById('phaseGoalBodyfat').value=gb;
+  updatePhaseButtons();
+  initReminderUI();
+  const r=loadReminders();
+  if(r.master&&'Notification'in window&&Notification.permission==='granted')startReminderEngine();
 })();
 </script>
 </body>
