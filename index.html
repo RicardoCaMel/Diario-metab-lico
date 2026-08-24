@@ -114,6 +114,11 @@ input[type=range]{width:100%;accent-color:var(--primary);}
 .daychip{flex:1;padding:8px 0;text-align:center;border:2px solid var(--border);border-radius:8px;background:#fafaf9;font-size:11px;font-weight:600;color:var(--muted);cursor:pointer;font-family:inherit;}
 .daychip.active{background:var(--primary-bg);border-color:var(--primary);color:var(--primary);}
 .chart-hint{display:flex;justify-content:space-between;margin-top:2px;}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:1000;padding:20px;}
+.modal-overlay.open{display:flex;}
+.modal-card{background:#fff;border-radius:14px;padding:18px;max-width:420px;width:100%;max-height:85vh;overflow-y:auto;}
+.ai-calc-btn{width:100%;padding:10px;background:var(--primary-bg);color:var(--primary);border:1px solid var(--primary-l);border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;margin:2px 0 6px 0;}
+.ai-calc-btn:disabled{opacity:.6;cursor:default;}
 </style>
 </head>
 <body>
@@ -130,9 +135,12 @@ input[type=range]{width:100%;accent-color:var(--primary);}
       <h1>🌿 Diario Metabólico</h1>
       <p>Seguimiento GLP-1 · Protocolo Dr. Jaramillo</p>
     </div>
-    <div class="score-circle" id="scoreCircle" style="background:#6b7280;">
-      <span class="score-num" id="scoreNum">--</span>
-      <span class="score-lbl">GLP-1</span>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <button onclick="openApiModal()" aria-label="Configurar API" style="background:rgba(255,255,255,.15);border:none;color:#fff;width:34px;height:34px;border-radius:50%;font-size:15px;cursor:pointer;flex-shrink:0;">⚙️</button>
+      <div class="score-circle" id="scoreCircle" style="background:#6b7280;">
+        <span class="score-num" id="scoreNum">--</span>
+        <span class="score-lbl">GLP-1</span>
+      </div>
     </div>
   </div>
   <div class="tabs">
@@ -239,6 +247,8 @@ input[type=range]{width:100%;accent-color:var(--primary);}
           <div class="field-group"><label>Qué comí (detallado)</label>
             <textarea id="m-breakfast-foods" placeholder="Ej: 98gr tomate cherry, 280gr kéfir, 3 huevos con ghee y mozzarella, 20gr frutos secos..." oninput="updateMealHeader('breakfast');updateScore()"></textarea>
           </div>
+          <button type="button" class="ai-calc-btn" id="ai-breakfast-btn" onclick="calcMealAI('breakfast')">🤖 Calcular kcal/proteína con IA</button>
+          <p class="hint-muted" id="ai-breakfast-status"></p>
           <div class="field-group"><label>Orden en que comí</label>
             <div class="order-btns">
               <button class="order-btn correct active" data-meal="breakfast" data-order="correct" onclick="setOrder('breakfast','correct')">✅<br>Fibra→Prot<br>→Carbs</button>
@@ -281,6 +291,8 @@ input[type=range]{width:100%;accent-color:var(--primary);}
           <div class="field-group"><label>Qué comí (detallado)</label>
             <textarea id="m-lunch-foods" placeholder="Ej: 150gr kéfir, ensalada, 260gr salmón, 130gr aguacate, chocolate..." oninput="updateMealHeader('lunch');updateScore()"></textarea>
           </div>
+          <button type="button" class="ai-calc-btn" id="ai-lunch-btn" onclick="calcMealAI('lunch')">🤖 Calcular kcal/proteína con IA</button>
+          <p class="hint-muted" id="ai-lunch-status"></p>
           <div class="field-group"><label>Orden en que comí</label>
             <div class="order-btns">
               <button class="order-btn correct active" data-meal="lunch" data-order="correct" onclick="setOrder('lunch','correct')">✅<br>Fibra→Prot<br>→Carbs</button>
@@ -323,6 +335,8 @@ input[type=range]{width:100%;accent-color:var(--primary);}
           <div class="field-group"><label>Qué comí (detallado)</label>
             <textarea id="m-dinner-foods" placeholder="Ej: kéfir, queso mozzarella, chocolate 75%..." oninput="updateMealHeader('dinner');updateScore()"></textarea>
           </div>
+          <button type="button" class="ai-calc-btn" id="ai-dinner-btn" onclick="calcMealAI('dinner')">🤖 Calcular kcal/proteína con IA</button>
+          <p class="hint-muted" id="ai-dinner-status"></p>
           <div class="field-group"><label>Orden en que comí</label>
             <div class="order-btns">
               <button class="order-btn correct active" data-meal="dinner" data-order="correct" onclick="setOrder('dinner','correct')">✅<br>Fibra→Prot<br>→Carbs</button>
@@ -338,6 +352,8 @@ input[type=range]{width:100%;accent-color:var(--primary);}
         <label>🍎 Snacks / complemento del día</label>
         <input type="text" id="snacks" placeholder="Ej: mate, tinto, agua jengibre, 10gr chocolate..."/>
       </div>
+      <button type="button" class="ai-calc-btn" id="ai-snacks-btn" onclick="calcMealAI('snacks')">🤖 Calcular kcal/proteína con IA</button>
+      <p class="hint-muted" id="ai-snacks-status"></p>
       <div class="kcal-mini">
         <p class="kcal-mini-title">📊 Macros snacks / complemento</p>
         <div class="grid2">
@@ -1273,6 +1289,94 @@ function switchTab(name){
   if(name==='profile')renderProfile();
 }
 
+// ── API CLAUDE — CÁLCULO AUTOMÁTICO DE MACROS ─────────────────────────────────
+function getApiKey(){return localStorage.getItem('glp1:apiKey')||'';}
+
+function openApiModal(){
+  document.getElementById('apiKeyInput').value=getApiKey();
+  document.getElementById('apiModal').classList.add('open');
+  updateApiKeyStatus();
+}
+function closeApiModal(){document.getElementById('apiModal').classList.remove('open');}
+
+function saveApiKey(){
+  const v=document.getElementById('apiKeyInput').value.trim();
+  if(v)localStorage.setItem('glp1:apiKey',v);else localStorage.removeItem('glp1:apiKey');
+  const s=document.getElementById('apiKeyStatus');
+  s.textContent='✓ Clave guardada en este dispositivo.';
+  s.style.color='var(--primary)';
+}
+
+function updateApiKeyStatus(){
+  const s=document.getElementById('apiKeyStatus');
+  if(getApiKey()){
+    s.textContent='✓ Clave configurada — el botón "Calcular con IA" está disponible en cada comida.';
+    s.style.color='var(--primary)';
+  }else{
+    s.textContent='⚠️ Sin clave configurada — agrega una para poder calcular calorías/proteína automáticamente.';
+    s.style.color='var(--warn)';
+  }
+}
+
+async function calcMealAI(meal){
+  const apiKey=getApiKey();
+  if(!apiKey){
+    alert('Primero configura tu clave API de Claude tocando el ⚙️ en la parte superior.');
+    openApiModal();
+    return;
+  }
+  const foodsEl=meal==='snacks'?document.getElementById('snacks'):document.getElementById(`m-${meal}-foods`);
+  const foods=foodsEl.value.trim();
+  if(!foods){alert('Escribe primero qué comiste en este campo.');return;}
+  const portions=meal!=='snacks'?document.getElementById(`m-${meal}-portions`).value:'normal';
+  const btn=document.getElementById(`ai-${meal}-btn`);
+  const status=document.getElementById(`ai-${meal}-status`);
+  const originalLabel=btn.textContent;
+  btn.disabled=true;btn.textContent='🤖 Calculando...';
+  status.textContent='';status.style.color='var(--muted)';
+  try{
+    const prompt=`Eres un nutricionista experto. Estima las calorías totales y los gramos de proteína totales de esta comida. Tamaño de porción declarado: "${portions}". Comida: "${foods}". Responde ÚNICAMENTE con un JSON válido, sin texto adicional, sin markdown ni backticks, con exactamente este formato: {"kcal": numero, "prot": numero}. Usa tu mejor estimación razonable aunque la descripción sea informal; nunca dejes los campos vacíos.`;
+    const resp=await fetch('https://api.anthropic.com/v1/messages',{
+      method:'POST',
+      headers:{
+        'Content-Type':'application/json',
+        'x-api-key':apiKey,
+        'anthropic-version':'2023-06-01',
+        'anthropic-dangerous-direct-browser-access':'true'
+      },
+      body:JSON.stringify({
+        model:'claude-sonnet-5',
+        max_tokens:200,
+        messages:[{role:'user',content:prompt}]
+      })
+    });
+    if(!resp.ok){
+      let detail='';
+      try{const eb=await resp.json();detail=eb?.error?.message||'';}catch(e){}
+      throw new Error(`HTTP ${resp.status}${detail?': '+detail:''}`);
+    }
+    const data=await resp.json();
+    const textBlock=(data.content||[]).find(c=>c.type==='text');
+    if(!textBlock)throw new Error('La API no devolvió texto');
+    const clean=textBlock.text.replace(/```json|```/g,'').trim();
+    const parsed=JSON.parse(clean);
+    const kcal=Math.round(parseFloat(parsed.kcal));
+    const prot=Math.round(parseFloat(parsed.prot));
+    if(isNaN(kcal)||isNaN(prot))throw new Error('Respuesta no interpretable');
+    document.getElementById(`m-${meal}-kcal`).value=kcal;
+    document.getElementById(`m-${meal}-prot`).value=prot;
+    updateCalSummary();
+    status.textContent=`✓ ${kcal} kcal · ${prot}g proteína (estimado por IA — revisa y ajusta si lo necesitas)`;
+    status.style.color='var(--primary)';
+  }catch(err){
+    console.error(err);
+    status.textContent=`⚠️ No se pudo calcular (${err.message}). Verifica tu clave API o ingresa los valores manualmente.`;
+    status.style.color='var(--danger)';
+  }finally{
+    btn.disabled=false;btn.textContent=originalLabel;
+  }
+}
+
 // ── RECORDATORIOS ─────────────────────────────────────────────────────────────
 function defaultReminders(){
   return{master:false,fasting:{enabled:true,time:'13:00'},exercise:{enabled:true,time:'13:35',days:[1,3,5]}};
@@ -1418,5 +1522,20 @@ if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.se
   if(r.master&&'Notification'in window&&Notification.permission==='granted')startReminderEngine();
 })();
 </script>
+<div class="modal-overlay" id="apiModal" onclick="if(event.target===this)closeApiModal()">
+  <div class="modal-card">
+    <p class="section-title">⚙️ Configuración API Claude</p>
+    <p class="hint-muted" style="margin-bottom:10px;">Tu clave se guarda solo en este dispositivo (localStorage) y se usa para calcular calorías y proteína automáticamente desde lo que escribes en cada comida. Nunca se envía a ningún servidor propio, solo directo a la API de Anthropic.</p>
+    <div class="field-group">
+      <label>API Key de Anthropic (sk-ant-...)</label>
+      <input type="password" id="apiKeyInput" placeholder="sk-ant-..."/>
+    </div>
+    <button class="small-btn" onclick="saveApiKey()">💾 Guardar clave</button>
+    <p class="hint-muted" id="apiKeyStatus" style="margin-top:10px;"></p>
+    <button class="small-btn" style="background:var(--muted);margin-top:8px;" onclick="closeApiModal()">Cerrar</button>
+    <p class="hint-muted" style="margin-top:12px;">¿No tienes clave? Créala en <strong>console.anthropic.com</strong> → API Keys. El uso tiene costo según tu consumo — revisa anthropic.com/pricing.</p>
+  </div>
+</div>
+
 </body>
 </html>
