@@ -632,7 +632,7 @@ input[type=range]{width:100%;accent-color:var(--primary);}
       </div>
       <div class="field-group">
         <label>Modelo de Gemini</label>
-        <input type="text" id="geminiModelInput" placeholder="gemini-2.5-flash"/>
+        <input type="text" id="geminiModelInput" placeholder="gemini-3.6-flash"/>
         <p class="hint-muted">Copia el nombre exacto del modelo activo en tu cuenta (cambia con el tiempo) — revísalo en aistudio.google.com.</p>
       </div>
       <p class="hint-muted">Clave gratis, sin tarjeta, en <strong>aistudio.google.com</strong> → Get API Key (usa tu cuenta de Google normal).</p>
@@ -1347,7 +1347,7 @@ function updateProviderUI(){
 
 function getClaudeKey(){return localStorage.getItem('glp1:apiKey')||'';}
 function getGeminiKey(){return localStorage.getItem('glp1:geminiKey')||'';}
-function getGeminiModel(){return localStorage.getItem('glp1:geminiModel')||'gemini-2.5-flash';}
+function getGeminiModel(){return localStorage.getItem('glp1:geminiModel')||'gemini-3.6-flash';}
 
 function openApiModal(){
   document.getElementById('apiKeyInput').value=getClaudeKey();
