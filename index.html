@@ -612,6 +612,47 @@ input[type=range]{width:100%;accent-color:var(--primary);}
 
 </div><!-- /content -->
 
+<div class="modal-overlay" id="apiModal" onclick="if(event.target===this)closeApiModal()">
+  <div class="modal-card">
+    <p class="section-title">⚙️ IA para calcular macros</p>
+    <p class="hint-muted" style="margin-bottom:10px;">Elige qué IA calcula calorías/proteína desde lo que escribes en cada comida. Tus claves se guardan solo en este dispositivo (localStorage) y se envían directo al proveedor elegido, nunca a un servidor propio.</p>
+
+    <div class="field-group">
+      <label>Proveedor</label>
+      <div class="act-level-btns">
+        <button class="act-level-btn" id="prov-gemini" onclick="setProvider('gemini')">✨<br>Gemini (gratis)</button>
+        <button class="act-level-btn" id="prov-claude" onclick="setProvider('claude')">🌿<br>Claude</button>
+      </div>
+    </div>
+
+    <div id="geminiConfig">
+      <div class="field-group">
+        <label>Gemini API Key</label>
+        <input type="password" id="geminiKeyInput" placeholder="AIza..."/>
+      </div>
+      <div class="field-group">
+        <label>Modelo de Gemini</label>
+        <input type="text" id="geminiModelInput" placeholder="gemini-2.5-flash"/>
+        <p class="hint-muted">Copia el nombre exacto del modelo activo en tu cuenta (cambia con el tiempo) — revísalo en aistudio.google.com.</p>
+      </div>
+      <p class="hint-muted">Clave gratis, sin tarjeta, en <strong>aistudio.google.com</strong> → Get API Key (usa tu cuenta de Google normal).</p>
+    </div>
+
+    <div id="claudeConfig" style="display:none;">
+      <div class="field-group">
+        <label>Claude API Key</label>
+        <input type="password" id="apiKeyInput" placeholder="sk-ant-..."/>
+      </div>
+      <p class="hint-muted">Clave en <strong>console.anthropic.com</strong> → API Keys. El uso tiene costo según tu consumo — revisa anthropic.com/pricing.</p>
+    </div>
+
+    <button class="small-btn" onclick="saveApiSettings()">💾 Guardar</button>
+    <p class="hint-muted" id="apiKeyStatus" style="margin-top:10px;"></p>
+    <button class="small-btn" style="background:var(--muted);margin-top:8px;" onclick="closeApiModal()">Cerrar</button>
+  </div>
+</div>
+
+
 <script>
 // ── ESTADO ────────────────────────────────────────────────────────────────────
 let currentIntensity='media';
@@ -1289,39 +1330,119 @@ function switchTab(name){
   if(name==='profile')renderProfile();
 }
 
-// ── API CLAUDE — CÁLCULO AUTOMÁTICO DE MACROS ─────────────────────────────────
-function getApiKey(){return localStorage.getItem('glp1:apiKey')||'';}
+// ── IA — CÁLCULO AUTOMÁTICO DE MACROS (Gemini / Claude) ───────────────────────
+function getProvider(){return localStorage.getItem('glp1:aiProvider')||'gemini';}
+function setProvider(p){
+  localStorage.setItem('glp1:aiProvider',p);
+  updateProviderUI();
+  updateApiKeyStatus();
+}
+function updateProviderUI(){
+  const p=getProvider();
+  document.getElementById('prov-gemini').classList.toggle('active',p==='gemini');
+  document.getElementById('prov-claude').classList.toggle('active',p==='claude');
+  document.getElementById('geminiConfig').style.display=p==='gemini'?'block':'none';
+  document.getElementById('claudeConfig').style.display=p==='claude'?'block':'none';
+}
+
+function getClaudeKey(){return localStorage.getItem('glp1:apiKey')||'';}
+function getGeminiKey(){return localStorage.getItem('glp1:geminiKey')||'';}
+function getGeminiModel(){return localStorage.getItem('glp1:geminiModel')||'gemini-2.5-flash';}
 
 function openApiModal(){
-  document.getElementById('apiKeyInput').value=getApiKey();
+  document.getElementById('apiKeyInput').value=getClaudeKey();
+  document.getElementById('geminiKeyInput').value=getGeminiKey();
+  document.getElementById('geminiModelInput').value=getGeminiModel();
+  updateProviderUI();
   document.getElementById('apiModal').classList.add('open');
   updateApiKeyStatus();
 }
 function closeApiModal(){document.getElementById('apiModal').classList.remove('open');}
 
-function saveApiKey(){
-  const v=document.getElementById('apiKeyInput').value.trim();
-  if(v)localStorage.setItem('glp1:apiKey',v);else localStorage.removeItem('glp1:apiKey');
+function saveApiSettings(){
+  const claudeKey=document.getElementById('apiKeyInput').value.trim();
+  const geminiKey=document.getElementById('geminiKeyInput').value.trim();
+  const geminiModel=document.getElementById('geminiModelInput').value.trim();
+  if(claudeKey)localStorage.setItem('glp1:apiKey',claudeKey);else localStorage.removeItem('glp1:apiKey');
+  if(geminiKey)localStorage.setItem('glp1:geminiKey',geminiKey);else localStorage.removeItem('glp1:geminiKey');
+  if(geminiModel)localStorage.setItem('glp1:geminiModel',geminiModel);else localStorage.removeItem('glp1:geminiModel');
+  updateApiKeyStatus();
   const s=document.getElementById('apiKeyStatus');
-  s.textContent='✓ Clave guardada en este dispositivo.';
+  s.textContent='✓ Configuración guardada en este dispositivo.';
   s.style.color='var(--primary)';
 }
 
 function updateApiKeyStatus(){
   const s=document.getElementById('apiKeyStatus');
-  if(getApiKey()){
-    s.textContent='✓ Clave configurada — el botón "Calcular con IA" está disponible en cada comida.';
+  const p=getProvider();
+  const has=p==='gemini'?!!getGeminiKey():!!getClaudeKey();
+  const label=p==='gemini'?'Gemini':'Claude';
+  if(has){
+    s.textContent=`✓ ${label} configurado — el botón "Calcular con IA" está disponible en cada comida.`;
     s.style.color='var(--primary)';
   }else{
-    s.textContent='⚠️ Sin clave configurada — agrega una para poder calcular calorías/proteína automáticamente.';
+    s.textContent=`⚠️ Falta tu clave de ${label} — agrégala arriba para poder calcular calorías/proteína automáticamente.`;
     s.style.color='var(--warn)';
   }
 }
 
+async function callClaudeAPI(prompt,apiKey){
+  const resp=await fetch('https://api.anthropic.com/v1/messages',{
+    method:'POST',
+    headers:{
+      'Content-Type':'application/json',
+      'x-api-key':apiKey,
+      'anthropic-version':'2023-06-01',
+      'anthropic-dangerous-direct-browser-access':'true'
+    },
+    body:JSON.stringify({
+      model:'claude-sonnet-5',
+      max_tokens:200,
+      messages:[{role:'user',content:prompt}]
+    })
+  });
+  if(!resp.ok){
+    let detail='';
+    try{const eb=await resp.json();detail=eb?.error?.message||'';}catch(e){}
+    throw new Error(`HTTP ${resp.status}${detail?': '+detail:''}`);
+  }
+  const data=await resp.json();
+  const textBlock=(data.content||[]).find(c=>c.type==='text');
+  if(!textBlock)throw new Error('La API no devolvió texto');
+  return textBlock.text;
+}
+
+async function callGeminiAPI(prompt,apiKey){
+  const model=getGeminiModel();
+  const resp=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{
+    method:'POST',
+    headers:{
+      'Content-Type':'application/json',
+      'x-goog-api-key':apiKey
+    },
+    body:JSON.stringify({
+      contents:[{parts:[{text:prompt}]}],
+      generationConfig:{temperature:0.2,maxOutputTokens:200}
+    })
+  });
+  if(!resp.ok){
+    let detail='';
+    try{const eb=await resp.json();detail=eb?.error?.message||'';}catch(e){}
+    throw new Error(`HTTP ${resp.status}${detail?': '+detail:''}`);
+  }
+  const data=await resp.json();
+  const parts=data?.candidates?.[0]?.content?.parts||[];
+  const text=parts.map(p=>p.text||'').join('');
+  if(!text)throw new Error('La API no devolvió texto');
+  return text;
+}
+
 async function calcMealAI(meal){
-  const apiKey=getApiKey();
+  const provider=getProvider();
+  const providerLabel=provider==='gemini'?'Gemini':'Claude';
+  const apiKey=provider==='gemini'?getGeminiKey():getClaudeKey();
   if(!apiKey){
-    alert('Primero configura tu clave API de Claude tocando el ⚙️ en la parte superior.');
+    alert(`Primero configura tu clave de ${providerLabel} tocando el ⚙️ en la parte superior.`);
     openApiModal();
     return;
   }
@@ -1336,29 +1457,8 @@ async function calcMealAI(meal){
   status.textContent='';status.style.color='var(--muted)';
   try{
     const prompt=`Eres un nutricionista experto. Estima las calorías totales y los gramos de proteína totales de esta comida. Tamaño de porción declarado: "${portions}". Comida: "${foods}". Responde ÚNICAMENTE con un JSON válido, sin texto adicional, sin markdown ni backticks, con exactamente este formato: {"kcal": numero, "prot": numero}. Usa tu mejor estimación razonable aunque la descripción sea informal; nunca dejes los campos vacíos.`;
-    const resp=await fetch('https://api.anthropic.com/v1/messages',{
-      method:'POST',
-      headers:{
-        'Content-Type':'application/json',
-        'x-api-key':apiKey,
-        'anthropic-version':'2023-06-01',
-        'anthropic-dangerous-direct-browser-access':'true'
-      },
-      body:JSON.stringify({
-        model:'claude-sonnet-5',
-        max_tokens:200,
-        messages:[{role:'user',content:prompt}]
-      })
-    });
-    if(!resp.ok){
-      let detail='';
-      try{const eb=await resp.json();detail=eb?.error?.message||'';}catch(e){}
-      throw new Error(`HTTP ${resp.status}${detail?': '+detail:''}`);
-    }
-    const data=await resp.json();
-    const textBlock=(data.content||[]).find(c=>c.type==='text');
-    if(!textBlock)throw new Error('La API no devolvió texto');
-    const clean=textBlock.text.replace(/```json|```/g,'').trim();
+    const rawText=provider==='gemini'?await callGeminiAPI(prompt,apiKey):await callClaudeAPI(prompt,apiKey);
+    const clean=rawText.replace(/```json|```/g,'').trim();
     const parsed=JSON.parse(clean);
     const kcal=Math.round(parseFloat(parsed.kcal));
     const prot=Math.round(parseFloat(parsed.prot));
@@ -1366,11 +1466,11 @@ async function calcMealAI(meal){
     document.getElementById(`m-${meal}-kcal`).value=kcal;
     document.getElementById(`m-${meal}-prot`).value=prot;
     updateCalSummary();
-    status.textContent=`✓ ${kcal} kcal · ${prot}g proteína (estimado por IA — revisa y ajusta si lo necesitas)`;
+    status.textContent=`✓ ${kcal} kcal · ${prot}g proteína (estimado por ${providerLabel} — revisa y ajusta si lo necesitas)`;
     status.style.color='var(--primary)';
   }catch(err){
     console.error(err);
-    status.textContent=`⚠️ No se pudo calcular (${err.message}). Verifica tu clave API o ingresa los valores manualmente.`;
+    status.textContent=`⚠️ No se pudo calcular (${err.message}). Verifica tu clave/modelo o ingresa los valores manualmente.`;
     status.style.color='var(--danger)';
   }finally{
     btn.disabled=false;btn.textContent=originalLabel;
@@ -1517,25 +1617,12 @@ if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.se
   if(gw)document.getElementById('phaseGoalWeight').value=gw;
   if(gb)document.getElementById('phaseGoalBodyfat').value=gb;
   updatePhaseButtons();
+  updateProviderUI();
   initReminderUI();
   const r=loadReminders();
   if(r.master&&'Notification'in window&&Notification.permission==='granted')startReminderEngine();
 })();
 </script>
-<div class="modal-overlay" id="apiModal" onclick="if(event.target===this)closeApiModal()">
-  <div class="modal-card">
-    <p class="section-title">⚙️ Configuración API Claude</p>
-    <p class="hint-muted" style="margin-bottom:10px;">Tu clave se guarda solo en este dispositivo (localStorage) y se usa para calcular calorías y proteína automáticamente desde lo que escribes en cada comida. Nunca se envía a ningún servidor propio, solo directo a la API de Anthropic.</p>
-    <div class="field-group">
-      <label>API Key de Anthropic (sk-ant-...)</label>
-      <input type="password" id="apiKeyInput" placeholder="sk-ant-..."/>
-    </div>
-    <button class="small-btn" onclick="saveApiKey()">💾 Guardar clave</button>
-    <p class="hint-muted" id="apiKeyStatus" style="margin-top:10px;"></p>
-    <button class="small-btn" style="background:var(--muted);margin-top:8px;" onclick="closeApiModal()">Cerrar</button>
-    <p class="hint-muted" style="margin-top:12px;">¿No tienes clave? Créala en <strong>console.anthropic.com</strong> → API Keys. El uso tiene costo según tu consumo — revisa anthropic.com/pricing.</p>
-  </div>
-</div>
 
 </body>
 </html>
